@@ -1,0 +1,273 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <title>BTC Pro Chart</title>
+  <script src="https://cdn.jsdelivr.net/npm/lightweight-charts@3.8.0/dist/lightweight-charts.standalone.production.js"></script>
+  <style>
+    button { margin:4px; padding:6px 10px; cursor:pointer; }
+    .active { background:orange; font-weight:bold; }
+  </style>
+</head>
+<body>
+
+<div id="buttons">
+  <button onclick="setIntervalUI(this,'1h')">1h</button>
+  <button onclick="setIntervalUI(this,'2h')">2h</button>
+  <button onclick="setIntervalUI(this,'4h')">4h</button>
+  <button onclick="setIntervalUI(this,'6h')">6h</button>
+  <button onclick="setIntervalUI(this,'8h')">8h</button>
+  <button onclick="setIntervalUI(this,'12h')">12h</button>
+  <button onclick="setIntervalUI(this,'16h')">16h</button>
+  <button onclick="setIntervalUI(this,'24h')">24h</button>
+  <button onclick="setIntervalUI(this,'32h')">32h</button>
+  <button onclick="setIntervalUI(this,'48h')">48h</button>
+  <button onclick="setIntervalUI(this,'72h')">72h</button>
+  <button onclick="setIntervalUI(this,'2w')">2周</button>
+</div>
+
+<div>当前周期：<span id="current">1h</span></div>
+
+<div id="chart" style="width:100%;height:500px;"></div>
+<div id="macd" style="width:100%;height:200px;"></div>
+
+<script>
+
+// ===== 图表 =====
+const chart = LightweightCharts.createChart(document.getElementById('chart'), {
+  width: window.innerWidth,
+  height: 500,
+  rightBarStaysOnScroll: false,
+  handleScale: { mouseWheel: true, axisPressedMouseMove: false }
+});
+
+const macdChart = LightweightCharts.createChart(document.getElementById('macd'), {
+  width: window.innerWidth,
+  height: 200
+});
+
+const candleSeries = chart.addCandlestickSeries();
+
+// ===== 🔥 EMA（按你截图优化）=====
+const ema24 = chart.addLineSeries({
+  color: '#d16ba5',   // 粉紫
+  lineWidth: 2,
+  priceLineVisible: false
+});
+
+const ema52 = chart.addLineSeries({
+  color: '#3da5ff',   // 亮蓝
+  lineWidth: 2,
+  priceLineVisible: false
+});
+
+const ema104 = chart.addLineSeries({
+  color: '#e6d05a',   // 柔和黄
+  lineWidth: 1,
+  priceLineVisible: false
+});
+
+// ===== MACD =====
+const macdLine = macdChart.addLineSeries({ color:'#ff9900', lineWidth:2 });
+const signalLine = macdChart.addLineSeries({ color:'#ffaa00', lineWidth:2 });
+const histogram = macdChart.addHistogramSeries();
+
+// ===== 同步 =====
+let syncing=false;
+chart.timeScale().subscribeVisibleLogicalRangeChange(r=>{
+  if(syncing||!r)return; syncing=true;
+  macdChart.timeScale().setVisibleLogicalRange(r);
+  syncing=false;
+});
+macdChart.timeScale().subscribeVisibleLogicalRangeChange(r=>{
+  if(syncing||!r)return; syncing=true;
+  chart.timeScale().setVisibleLogicalRange(r);
+  syncing=false;
+});
+
+// ===== EMA =====
+function calculateEMA(data,p){
+  let k=2/(p+1), ema=[], prev=data[0].close;
+  data.forEach((d,i)=>{
+    let v=i===0?d.close:d.close*k+prev*(1-k);
+    ema.push({time:d.time,value:v}); prev=v;
+  });
+  return ema;
+}
+
+// ===== MACD =====
+function calculateMACD(data){
+  const e12=calculateEMA(data,12), e26=calculateEMA(data,26);
+  let macd=[],signal=[],hist=[],raw=e12.map((d,i)=>d.value-e26[i].value);
+
+  let k=2/10, prevSignal=raw[0];
+
+  raw.forEach((v,i)=>{
+    let s=i===0?v:v*k+prevSignal*(1-k);
+
+    macd.push({time:data[i].time,value:v});
+    signal.push({time:data[i].time,value:s});
+
+    let h=v-s;
+    let prevH=i>0?(raw[i-1]-(signal[i-1]?.value||0)):0;
+    let strong=Math.abs(h)>Math.abs(prevH);
+
+    let color;
+    if(h>=0){
+      color=strong?'#26a69a':'rgba(38,166,154,0.25)';
+    }else{
+      color=strong?'#ef5350':'rgba(239,83,80,0.25)';
+    }
+
+    hist.push({time:data[i].time,value:h,color});
+    prevSignal=s;
+  });
+
+  return {macd,signal,hist};
+}
+
+// ===== Bitstamp =====
+async function loadBitstamp(){
+  let all=[], end=Math.floor(Date.now()/1000);
+
+  while(true){
+    let url=`https://www.bitstamp.net/api/v2/ohlc/btcusd/?step=3600&limit=1000&end=${end}`;
+    let res=await fetch(url);
+    let json=await res.json();
+    let data=json.data.ohlc;
+
+    if(!data||data.length===0) break;
+
+    let candles=data.map(d=>({
+      time:+d.timestamp,
+      open:+d.open,
+      high:+d.high,
+      low:+d.low,
+      close:+d.close
+    }));
+
+    all=candles.concat(all);
+    end=+data[0].timestamp-1;
+
+    await new Promise(r=>setTimeout(r,300));
+
+    if(all.length>15000) break;
+  }
+
+  baseData=all;
+  applyInterval();
+}
+
+// ===== 合成周期 =====
+function aggregate(data,h){
+  let res=[], int=h*3600;
+  for(let i=0;i<data.length;i++){
+    let t=data[i].time;
+    let key=Math.floor(t/int)*int;
+
+    let last=res[res.length-1];
+    if(!last||last.time!==key){
+      res.push({
+        time:key,
+        open:data[i].open,
+        high:data[i].high,
+        low:data[i].low,
+        close:data[i].close
+      });
+    }else{
+      last.high=Math.max(last.high,data[i].high);
+      last.low=Math.min(last.low,data[i].low);
+      last.close=data[i].close;
+    }
+  }
+  return res;
+}
+
+// ===== 渲染 =====
+let baseData=[];
+let currentInterval='1h';
+let isFirstRender=true;
+
+function applyInterval(){
+  let h;
+
+  if(currentInterval==='1h') return render(baseData);
+
+  if(currentInterval==='2w') h=336;
+  else h=parseInt(currentInterval);
+
+  let candles=aggregate(baseData,h);
+  render(candles);
+}
+
+function render(candles){
+  candleSeries.setData(candles);
+
+  ema24.setData(calculateEMA(candles,24));
+  ema52.setData(calculateEMA(candles,52));
+  ema104.setData(calculateEMA(candles,104));
+
+  let {macd,signal,hist}=calculateMACD(candles);
+  macdLine.setData(macd);
+  signalLine.setData(signal);
+  histogram.setData(hist);
+
+  if(isFirstRender){
+    chart.timeScale().fitContent();
+    isFirstRender=false;
+  }
+}
+
+// ===== UI =====
+function setIntervalUI(btn,interval){
+  document.querySelectorAll("button").forEach(b=>b.classList.remove("active"));
+  btn.classList.add("active");
+  document.getElementById("current").innerText=interval;
+
+  currentInterval=interval;
+  applyInterval();
+}
+
+// ===== 自动更新 =====
+setInterval(async()=>{
+  if(!baseData.length) return;
+
+  let res=await fetch(`https://www.bitstamp.net/api/v2/ohlc/btcusd/?step=3600&limit=2`);
+  let json=await res.json();
+  let data=json.data.ohlc;
+
+  let latest=data[data.length-1];
+
+  let newCandle={
+    time:+latest.timestamp,
+    open:+latest.open,
+    high:+latest.high,
+    low:+latest.low,
+    close:+latest.close
+  };
+
+  let last=baseData[baseData.length-1];
+
+  if(last.time===newCandle.time){
+    baseData[baseData.length-1]=newCandle;
+  }else{
+    baseData.push(newCandle);
+  }
+
+  let range=chart.timeScale().getVisibleLogicalRange();
+
+  applyInterval();
+
+  if(range){
+    chart.timeScale().setVisibleLogicalRange(range);
+    macdChart.timeScale().setVisibleLogicalRange(range);
+  }
+
+},10000);
+
+// ===== 启动 =====
+loadBitstamp();
+
+</script>
+
+</body>
+</html>
