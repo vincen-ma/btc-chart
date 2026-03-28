@@ -2,6 +2,7 @@
 <html>
 <head>
   <title>BTC Pro Chart</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
   <script src="https://cdn.jsdelivr.net/npm/lightweight-charts@3.8.0/dist/lightweight-charts.standalone.production.js"></script>
   <style>
     html, body { margin:0; padding:0; height:100%; width:100%; overflow:hidden; }
@@ -32,6 +33,26 @@
     button { margin:0; padding:6px 10px; cursor:pointer; border:1px solid #666; border-radius:4px; background:#222; color:#f5f5f5; }
     button:hover { opacity:.9; }
     .active { background:orange; font-weight:bold; }
+
+    /* Mobile / tablet adjustments */
+    @media (max-width: 1024px) {
+      #toolbar { gap:8px; padding:6px; }
+      #buttons { gap:6px; }
+      #buttons button, #symbols button { padding:8px 12px; font-size:14px; }
+      #theme-toggle { width:44px; height:36px; }
+      #hover-info { left:6px; top:6px; padding:6px 8px; font-size:12px; }
+    }
+
+    @media (max-width: 600px) {
+      body { -webkit-touch-callout: none; -webkit-user-select: none; -ms-user-select: none; user-select: none; }
+      #toolbar { flex-direction:column; align-items:flex-start; gap:6px; }
+      #buttons { flex-wrap:wrap; }
+      #buttons button, #symbols button { padding:10px 14px; font-size:15px; border-radius:6px; }
+      #current-display { font-size:13px; }
+      #hover-info { font-size:12px; padding:6px 8px; gap:10px; }
+      /* reduce overlay prominence on small screens */
+      #crosshair-overlay .vline, #crosshair-overlay .hline { border-color: rgba(212,175,55,0.65); }
+    }
   </style>
 </head>
 <body>
@@ -69,6 +90,16 @@
 </div>
 
 <script>
+
+// 全局错误捕获：在本地打开时弹窗显示错误信息，方便快速定位问题
+window.addEventListener('error', function(e){
+  try{ alert('JS Error: ' + (e && e.message ? e.message : e)); }catch(_){}
+  console.error('Global error', e);
+});
+window.addEventListener('unhandledrejection', function(e){
+  try{ alert('Unhandled promise rejection: ' + (e && e.reason ? (e.reason.message||e.reason) : e)); }catch(_){}
+  console.error('Unhandled rejection', e);
+});
 
 // ===== 时间工具函数 =====
 function formatTimeBeijing(unixSeconds) {
