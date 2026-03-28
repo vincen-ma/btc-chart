@@ -4,45 +4,192 @@
   <title>BTC Pro Chart</title>
   <script src="https://cdn.jsdelivr.net/npm/lightweight-charts@3.8.0/dist/lightweight-charts.standalone.production.js"></script>
   <style>
-    button { margin:4px; padding:6px 10px; cursor:pointer; }
+    html, body { margin:0; padding:0; height:100%; width:100%; overflow:hidden; }
+    body { display:flex; flex-direction:column; }
+    #toolbar { display:flex; align-items:center; gap:16px; padding:8px; flex-shrink:0; flex-wrap:nowrap; }
+    #buttons { display:flex; flex-wrap:wrap; align-items:center; gap:4px; flex:1; min-width:0; }
+    #symbols { display:flex; flex-wrap:wrap; align-items:center; justify-content:center; gap:4px; flex-shrink:0; }
+    #theme-switcher { display:flex; flex-wrap:wrap; align-items:center; justify-content:flex-end; gap:4px; flex-shrink:0; }
+    #theme-switcher button { width:34px; height:34px; font-size:0; border-radius:50%; border:2px solid transparent; transition: transform .15s ease, box-shadow .15s ease, border-color .15s ease; }
+    #theme-switcher button:hover { transform:scale(1.1); box-shadow:0 0 10px rgba(0,0,0,.35); }
+    #theme-switcher button.active { border-color:#fff; box-shadow:0 0 0 3px rgba(255,255,255,.35); }
+    /* single theme toggle button style */
+    #theme-toggle { width:40px; height:34px; display:flex; align-items:center; justify-content:center; font-size:16px; border-radius:8px; border:2px solid transparent; transition: transform .15s ease, box-shadow .15s ease, border-color .15s ease; cursor:pointer; }
+    #theme-toggle:hover{ transform:translateY(-1px); }
+
+    #container { position:relative; display:flex; flex-direction:column; flex:1; overflow:hidden; }
+    #current-display { display:block; padding:4px 8px; font-size:12px; flex-shrink:0; }
+    #chart { flex:2; overflow:hidden; position:relative; }
+    #macd { flex:1; overflow:hidden; }
+    #crosshair-overlay { position:absolute; top:0; left:0; width:100%; height:100%; pointer-events:none; z-index:10; }
+    #crosshair-overlay .vline { position:absolute; width:0; height:100%; border-left:1px dashed rgba(212,175,55,0.85); pointer-events:none; }
+    #crosshair-overlay .hline { position:absolute; height:0; width:100%; border-top:1px dashed rgba(212,175,55,0.85); pointer-events:none; }
+    #hover-info { position:absolute; left:8px; top:8px; display:flex; gap:14px; align-items:center; z-index:40; background:rgba(0,0,0,0.35); color:#fff; padding:6px 10px; border-radius:6px; font-size:13px; pointer-events:none; flex-wrap:wrap; }
+    #hover-info .row{ display:flex; gap:8px; align-items:center; }
+    #hover-info .label{ color:rgba(255,255,255,0.75); font-size:12px; }
+    #hover-info .value{ font-weight:700; }
+
+    button { margin:0; padding:6px 10px; cursor:pointer; border:1px solid #666; border-radius:4px; background:#222; color:#f5f5f5; }
+    button:hover { opacity:.9; }
     .active { background:orange; font-weight:bold; }
   </style>
 </head>
 <body>
 
-<div id="buttons">
-  <button onclick="setIntervalUI(this,'1h')">1h</button>
-  <button onclick="setIntervalUI(this,'2h')">2h</button>
-  <button onclick="setIntervalUI(this,'4h')">4h</button>
-  <button onclick="setIntervalUI(this,'6h')">6h</button>
-  <button onclick="setIntervalUI(this,'8h')">8h</button>
-  <button onclick="setIntervalUI(this,'12h')">12h</button>
-  <button onclick="setIntervalUI(this,'16h')">16h</button>
-  <button onclick="setIntervalUI(this,'24h')">24h</button>
-  <button onclick="setIntervalUI(this,'32h')">32h</button>
-  <button onclick="setIntervalUI(this,'48h')">48h</button>
-  <button onclick="setIntervalUI(this,'72h')">72h</button>
-  <button onclick="setIntervalUI(this,'2w')">2周</button>
+<div id="toolbar">
+  <div id="buttons">
+    <button onclick="setIntervalUI(this,'1h')" class="active">1h</button>
+    <button onclick="setIntervalUI(this,'2h')">2h</button>
+    <button onclick="setIntervalUI(this,'4h')">4h</button>
+    <button onclick="setIntervalUI(this,'6h')">6h</button>
+    <button onclick="setIntervalUI(this,'8h')">8h</button>
+    <button onclick="setIntervalUI(this,'12h')">12h</button>
+    <button onclick="setIntervalUI(this,'16h')">16h</button>
+    <button onclick="setIntervalUI(this,'24h')">24h</button>
+    <button onclick="setIntervalUI(this,'32h')">32h</button>
+    <button onclick="setIntervalUI(this,'48h')">48h</button>
+    <button onclick="setIntervalUI(this,'72h')">72h</button>
+    <button onclick="setIntervalUI(this,'1w')">1周</button>
+    <button onclick="setIntervalUI(this,'2w')">2周</button>
+  </div>
+  <div id="symbols">
+    <button onclick="setSymbolUI(this,'BTCUSD')" class="active">BTC</button>
+    <button onclick="setSymbolUI(this,'ETHUSDT')">ETH</button>
+  </div>
+  <div id="theme-switcher" title="主题切换">
+    <button id="theme-toggle" onclick="toggleTheme()" title="切换主题">🌙</button>
+  </div>
 </div>
 
-<div>当前周期：<span id="current">1h</span></div>
-
-<div id="chart" style="width:100%;height:500px;"></div>
-<div id="macd" style="width:100%;height:200px;"></div>
+<div id="container">
+  <div id="current-display">当前周期：<span id="current">1h</span> | 品种：<span id="current-symbol">BTC</span></div>
+  <div id="chart"><div id="hover-info" style="display:none"></div></div>
+  <div id="macd"></div>
+  <div id="crosshair-overlay"></div>
+</div>
 
 <script>
 
-// ===== 图表 =====
-const chart = LightweightCharts.createChart(document.getElementById('chart'), {
-  width: window.innerWidth,
-  height: 500,
-  rightBarStaysOnScroll: false,
-  handleScale: { mouseWheel: true, axisPressedMouseMove: false }
-});
+// ===== 时间工具函数 =====
+function formatTimeBeijing(unixSeconds) {
+  // Unix 时间戳是 UTC 时间，加 8 小时得到北京时间
+  let ms = unixSeconds * 1000;
+  let beijingMs = ms + 8 * 3600000;
+  let d = new Date(beijingMs);
+  
+  let weekDays = ['周日', '周一', '周二', '周三', '周四', '周五', '周六'];
+  let weekDay = weekDays[d.getUTCDay()];
+  
+  let year = d.getUTCFullYear();
+  let month = String(d.getUTCMonth() + 1).padStart(2, '0');
+  let date = String(d.getUTCDate()).padStart(2, '0');
+  let hours = String(d.getUTCHours()).padStart(2, '0');
+  let minutes = String(d.getUTCMinutes()).padStart(2, '0');
+  
+  return `${weekDay} ${year}-${month}-${date} ${hours}:${minutes}`;
+}
 
-const macdChart = LightweightCharts.createChart(document.getElementById('macd'), {
-  width: window.innerWidth,
-  height: 200
+// ===== 图表 =====
+function initCharts(){
+  let chartContainer=document.getElementById('chart');
+  let macdContainer=document.getElementById('macd');
+  
+  const chart = LightweightCharts.createChart(chartContainer, {
+    width: chartContainer.clientWidth,
+    height: chartContainer.clientHeight,
+    rightBarStaysOnScroll: false,
+    handleScale: { mouseWheel: true, axisPressedMouseMove: false },
+    timeScale: { timeVisible: true, secondsVisible: true }
+  });
+
+  const macdChart = LightweightCharts.createChart(macdContainer, {
+    width: macdContainer.clientWidth,
+    height: macdContainer.clientHeight,
+    timeScale: { timeVisible: true, secondsVisible: true }
+  });
+  
+  return { chart, macdChart };
+}
+
+let { chart, macdChart } = initCharts();
+
+// latest data caches for hover info
+let latestCandles = [];
+let latestEMA24 = [];
+let latestEMA52 = [];
+let latestEMA104 = [];
+
+// 交叉线汇总覆盖层（竖线贯通）
+function updateOverlayCrosshair(sourceEl,param){
+  const overlay=document.getElementById('crosshair-overlay');
+  if(!overlay){return;}
+
+  if(!param||!param.point){
+    overlay.innerHTML='';
+    return;
+  }
+
+  const container=document.getElementById('container');
+  const sourceRect=sourceEl.getBoundingClientRect();
+  const containerRect=container.getBoundingClientRect();
+  const x = sourceRect.left - containerRect.left + param.point.x;
+  const y = sourceRect.top - containerRect.top + (param.point.y || 0);
+
+  overlay.innerHTML = `<div class="vline" style="left:${x}px"></div><div class="hline" style="top:${y}px"></div>`;
+  // update hover info panel with OHLC + EMA values
+  const hover=document.getElementById('hover-info');
+  if(!hover){return;}
+
+  if(!param.time){ hover.style.display='none'; return; }
+
+  // param.time is unix seconds (number) in our data
+  const t = (typeof param.time === 'number')? param.time : (param.time && param.time.timestamp) ? param.time.timestamp : Number(param.time);
+
+  // find matching candle by time, fallback to nearest
+  let idx = latestCandles.findIndex(c=>c.time==t);
+  if(idx===-1){
+    // find first candle with time >= t
+    idx = latestCandles.findIndex(c=>c.time>t);
+    if(idx===-1) idx = latestCandles.length-1;
+    if(idx<0) { hover.style.display='none'; return; }
+  }
+
+  const c = latestCandles[idx];
+  if(!c){ hover.style.display='none'; return; }
+
+  function val(v){ return (typeof v==='number')? Number(v).toFixed(2) : v; }
+
+  const e24 = (latestEMA24.find(e=>e.time==c.time)||{}).value;
+  const e52 = (latestEMA52.find(e=>e.time==c.time)||{}).value;
+  const e104 = (latestEMA104.find(e=>e.time==c.time)||{}).value;
+
+  hover.style.display='block';
+  hover.innerHTML = `
+    <div class="row"><div class="label">时间</div><div class="value">${formatTimeBeijing(c.time)}</div></div>
+    <div class="row"><div class="label">开/高/低/收</div><div class="value">${val(c.open)} / ${val(c.high)} / ${val(c.low)} / ${val(c.close)}</div></div>
+    <div class="row"><div class="label">EMA24</div><div class="value" style="color:#d16ba5">${e24?val(e24):'—'}</div></div>
+    <div class="row"><div class="label">EMA52</div><div class="value" style="color:#3da5ff">${e52?val(e52):'—'}</div></div>
+    <div class="row"><div class="label">EMA104</div><div class="value" style="color:#e6d05a">${e104?val(e104):'—'}</div></div>
+  `;
+}
+
+chart.subscribeCrosshairMove(param=>{ updateOverlayCrosshair(document.getElementById('chart'), param); });
+macdChart.subscribeCrosshairMove(param=>{ updateOverlayCrosshair(document.getElementById('macd'), param); });
+
+// 窗口尺寸变化时调整图表
+window.addEventListener('resize', () => {
+  let chartContainer=document.getElementById('chart');
+  let macdContainer=document.getElementById('macd');
+  
+  chart.applyOptions({ 
+    width: chartContainer.clientWidth,
+    height: chartContainer.clientHeight
+  });
+  
+  macdChart.applyOptions({
+    width: macdContainer.clientWidth,
+    height: macdContainer.clientHeight
+  });
 });
 
 const candleSeries = chart.addCandlestickSeries();
@@ -67,9 +214,9 @@ const ema104 = chart.addLineSeries({
 });
 
 // ===== MACD =====
-const macdLine = macdChart.addLineSeries({ color:'#ff9900', lineWidth:2 });
-const signalLine = macdChart.addLineSeries({ color:'#ffaa00', lineWidth:2 });
-const histogram = macdChart.addHistogramSeries();
+const histogram = macdChart.addHistogramSeries({ priceLineVisible:false });
+const macdLine = macdChart.addLineSeries({ color:'#ff9900', lineWidth:2, priceLineVisible:false });
+const signalLine = macdChart.addLineSeries({ color:'#ffaa00', lineWidth:2, priceLineVisible:false });
 
 // ===== 同步 =====
 let syncing=false;
@@ -82,6 +229,23 @@ macdChart.timeScale().subscribeVisibleLogicalRangeChange(r=>{
   if(syncing||!r)return; syncing=true;
   chart.timeScale().setVisibleLogicalRange(r);
   syncing=false;
+});
+
+// ===== 时间轴格式化 =====
+function timeFormatter(seconds) {
+  return formatTimeBeijing(seconds);
+}
+
+chart.applyOptions({
+  localization: {
+    timeFormatter: timeFormatter
+  }
+});
+
+macdChart.applyOptions({
+  localization: {
+    timeFormatter: timeFormatter
+  }
 });
 
 // ===== EMA =====
@@ -125,6 +289,43 @@ function calculateMACD(data){
   return {macd,signal,hist};
 }
 
+// ===== 数据管理 =====
+let baseData={};
+let currentSymbol='BTCUSD';
+let currentInterval='1h';
+let currentTheme='tokyonight';
+
+// ===== Binance =====
+async function loadBitstampETH(){
+  let all=[], end=Math.floor(Date.now()/1000);
+
+  while(true){
+    let url=`https://www.bitstamp.net/api/v2/ohlc/ethusd/?step=3600&limit=1000&end=${end}`;
+    let res=await fetch(url);
+    let json=await res.json();
+    let data=json.data.ohlc;
+
+    if(!data||data.length===0) break;
+
+    let candles=data.map(d=>({
+      time:+d.timestamp,
+      open:+d.open,
+      high:+d.high,
+      low:+d.low,
+      close:+d.close
+    }));
+
+    all=candles.concat(all);
+    end=+data[0].timestamp-1;
+
+    await new Promise(r=>setTimeout(r,300));
+
+    if(all.length>15000) break;
+  }
+
+  baseData['ETHUSDT']=all;
+}
+
 // ===== Bitstamp =====
 async function loadBitstamp(){
   let all=[], end=Math.floor(Date.now()/1000);
@@ -153,8 +354,7 @@ async function loadBitstamp(){
     if(all.length>15000) break;
   }
 
-  baseData=all;
-  applyInterval();
+  baseData['BTCUSD']=all;
 }
 
 // ===== 合成周期 =====
@@ -183,28 +383,34 @@ function aggregate(data,h){
 }
 
 // ===== 渲染 =====
-let baseData=[];
-let currentInterval='1h';
 let isFirstRender=true;
 
 function applyInterval(){
   let h;
+  let data=baseData[currentSymbol]||[];
 
-  if(currentInterval==='1h') return render(baseData);
+  if(currentInterval==='1h') return render(data);
 
-  if(currentInterval==='2w') h=336;
+  if(currentInterval==='1w') h=168;
+  else if(currentInterval==='2w') h=336;
   else h=parseInt(currentInterval);
 
-  let candles=aggregate(baseData,h);
+  let candles=aggregate(data,h);
   render(candles);
 }
 
 function render(candles){
   candleSeries.setData(candles);
 
-  ema24.setData(calculateEMA(candles,24));
-  ema52.setData(calculateEMA(candles,52));
-  ema104.setData(calculateEMA(candles,104));
+  // cache latest candles and ema arrays for hover lookup
+  latestCandles = candles;
+  latestEMA24 = calculateEMA(candles,24);
+  latestEMA52 = calculateEMA(candles,52);
+  latestEMA104 = calculateEMA(candles,104);
+
+  ema24.setData(latestEMA24);
+  ema52.setData(latestEMA52);
+  ema104.setData(latestEMA104);
 
   let {macd,signal,hist}=calculateMACD(candles);
   macdLine.setData(macd);
@@ -217,55 +423,252 @@ function render(candles){
   }
 }
 
+// ===== 主题配置 =====
+const themes = {
+  tokyonight: {
+    body: { background:'#22160f', color:'#e6d5b8' },
+    buttons: { background:'#37241b', color:'#e6d5b8', border:'#5c432f', activeBackground:'#5c432f', activeColor:'#ffffff'},
+    macd: { macdColor:'#e8e8e8', signalColor:'#ffd700' },
+    chart: {
+      layout: { background: { color:'#22160f' }, textColor:'#e6d5b8' },
+      grid: { vertLines:{ color:'rgba(230,213,184,0.06)' }, horzLines:{ color:'rgba(230,213,184,0.06)' } },
+      crosshair: { vertLine:{ visible:false }, horzLine:{ color:'#d4af37', width:1, style:0, visible:false }, mode: 0 }
+    }
+  },
+  gruvbox: {
+    body: { background:'#1d2021', color:'#ebdbb2' },
+    buttons: { background:'#2f3029', color:'#ebdbb2', border:'#7c6f64', activeBackground:'#7c6f64', activeColor:'#1d2021' },
+    macd: { macdColor:'#e8e8e8', signalColor:'#ffd700' },
+    chart: {
+      layout: { background:{ color:'#1d2021' }, textColor:'#ebdbb2' },
+      grid: { vertLines:{ color:'rgba(235,219,178,0.12)' }, horzLines:{ color:'rgba(235,219,178,0.12)' } },
+      crosshair: { vertLine:{ visible:false }, horzLine:{ color:'#fabd2f', width:1, style:0, visible:false }, mode: 0 }
+    }
+  },
+  light: {
+    body: { background:'#fafafa', color:'#202020' },
+    buttons: { background:'#ffffff', color:'#202020', border:'#b0b0b0', activeBackground:'#d0d0d0', activeColor:'#202020' },
+    macd: { macdColor:'#00d4aa', signalColor:'#ffb300' },
+    chart: {
+      layout: { background:{ color:'#ffffff' }, textColor:'#202020' },
+      grid: { vertLines:{ color:'rgba(64,64,64,0.1)' }, horzLines:{ color:'rgba(64,64,64,0.1)' } },
+      crosshair: { vertLine:{ visible:false }, horzLine:{ color:'#9a9a9a', width:1, style:0, visible:false }, mode: 0 }
+    }
+  }
+};
+
+function updateIntervalButtonStyle(theme){
+  const btnConfig = theme.buttons || {
+    background:'#222', color:'#f5f5f5', border:'#666', activeBackground:'orange', activeColor:'#000'
+  };
+  ['#buttons', '#symbols'].forEach(selector=>{
+    document.querySelectorAll(selector + ' button').forEach(b=>{
+      b.style.background = btnConfig.background;
+      b.style.color = btnConfig.color;
+      b.style.borderColor = btnConfig.border;
+    });
+    document.querySelectorAll(selector + ' button.active').forEach(b=>{
+      b.style.background = btnConfig.activeBackground || btnConfig.background;
+      b.style.color = btnConfig.activeColor || btnConfig.color;
+    });
+  });
+}
+
+
+function setTheme(name){
+  let t=themes[name];
+  if(!t)return;
+  document.body.style.background=t.body.background;
+  document.body.style.color=t.body.color;
+
+  chart.applyOptions(t.chart);
+  macdChart.applyOptions(t.chart);
+
+  // 更新 MACD 线颜色
+  if(t.macd){
+    macdLine.applyOptions({ color: t.macd.macdColor });
+    signalLine.applyOptions({ color: t.macd.signalColor });
+  }
+
+  // theme toggle button同步显示（单个切换按钮）
+  const toggleBtn = document.getElementById('theme-toggle');
+  if(toggleBtn){
+    if(name === 'light'){
+      toggleBtn.innerText = '☀️';
+      toggleBtn.title = '切换到深色模式';
+      toggleBtn.style.background = 'linear-gradient(180deg,#ffffff,#efefef)';
+      toggleBtn.style.color = '#202020';
+      toggleBtn.style.borderColor = '#bbbbbb';
+      toggleBtn.style.boxShadow = '0 8px 24px rgba(0,0,0,0.12), inset 0 0 0 1px rgba(255,255,255,0.02)';
+    } else {
+      toggleBtn.innerText = '🌙';
+      toggleBtn.title = '切换到浅色模式';
+      toggleBtn.style.background = 'linear-gradient(180deg,#37241b,#23140d)';
+      toggleBtn.style.color = '#e6d5b8';
+      toggleBtn.style.borderColor = '#5c432f';
+      toggleBtn.style.boxShadow = '0 0 0 3px rgba(230,213,184,0.12)';
+    }
+  }
+
+  currentTheme=name;
+  updateIntervalButtonStyle(t);
+}
+
+function toggleTheme(){
+  const next = (currentTheme === 'light') ? 'tokyonight' : 'light';
+  setTheme(next);
+}
+
 // ===== UI =====
+function setSymbolUI(btn,symbol){
+  document.querySelectorAll("#symbols button").forEach(b=>b.classList.remove("active"));
+  btn.classList.add("active");
+  
+  let symbolDisplay=symbol==='BTCUSD'?'BTC':'ETH';
+  document.getElementById("current-symbol").innerText=symbolDisplay;
+
+  currentSymbol=symbol;
+  
+  if(!baseData[symbol]||baseData[symbol].length===0){
+    if(symbol==='ETHUSDT'){
+      loadBitstampETH().then(()=>applyInterval());
+    }
+  }else{
+    applyInterval();
+  }
+
+  let themeConfig = themes[currentTheme] || {};
+  updateIntervalButtonStyle(themeConfig);
+}
+
 function setIntervalUI(btn,interval){
-  document.querySelectorAll("button").forEach(b=>b.classList.remove("active"));
+  document.querySelectorAll("#buttons button").forEach(b=>b.classList.remove("active"));
   btn.classList.add("active");
   document.getElementById("current").innerText=interval;
 
   currentInterval=interval;
   applyInterval();
+
+  let themeConfig = themes[currentTheme] || {};
+  updateIntervalButtonStyle(themeConfig);
 }
 
 // ===== 自动更新 =====
+// 秒级更新：实时 ticker 价格
 setInterval(async()=>{
-  if(!baseData.length) return;
+  if(!baseData[currentSymbol]||!baseData[currentSymbol].length) return;
 
-  let res=await fetch(`https://www.bitstamp.net/api/v2/ohlc/btcusd/?step=3600&limit=2`);
-  let json=await res.json();
-  let data=json.data.ohlc;
+  try{
+    let price;
+    
+    if(currentSymbol==='BTCUSD'){
+      let res=await fetch(`https://www.bitstamp.net/api/v2/ticker/btcusd/`);
+      let ticker=await res.json();
+      price=+ticker.last;
+    }else if(currentSymbol==='ETHUSDT'){
+      let res=await fetch(`https://www.bitstamp.net/api/v2/ticker/ethusd/`);
+      let ticker=await res.json();
+      price=+ticker.last;
+    }
 
-  let latest=data[data.length-1];
+    let last=baseData[currentSymbol][baseData[currentSymbol].length-1];
+    let updated=false;
 
-  let newCandle={
-    time:+latest.timestamp,
-    open:+latest.open,
-    high:+latest.high,
-    low:+latest.low,
-    close:+latest.close
-  };
+    if(price>last.high){
+      last.high=price;
+      updated=true;
+    }
+    if(price<last.low){
+      last.low=price;
+      updated=true;
+    }
+    if(last.close!==price){
+      last.close=price;
+      updated=true;
+    }
 
-  let last=baseData[baseData.length-1];
-
-  if(last.time===newCandle.time){
-    baseData[baseData.length-1]=newCandle;
-  }else{
-    baseData.push(newCandle);
+    if(updated){
+      applyInterval();
+    }
+  }catch(e){
+    console.log('ticker update failed');
   }
+},1000);
 
-  let range=chart.timeScale().getVisibleLogicalRange();
+// 十秒级更新：完整 OHLC 数据
+setInterval(async()=>{
+  if(!baseData[currentSymbol]||!baseData[currentSymbol].length) return;
 
-  applyInterval();
+  try{
+    if(currentSymbol==='BTCUSD'){
+      let res=await fetch(`https://www.bitstamp.net/api/v2/ohlc/btcusd/?step=3600&limit=2`);
+      let json=await res.json();
+      let data=json.data.ohlc;
 
-  if(range){
-    chart.timeScale().setVisibleLogicalRange(range);
-    macdChart.timeScale().setVisibleLogicalRange(range);
+      let latest=data[data.length-1];
+
+      let newCandle={
+        time:+latest.timestamp,
+        open:+latest.open,
+        high:+latest.high,
+        low:+latest.low,
+        close:+latest.close
+      };
+
+      let last=baseData['BTCUSD'][baseData['BTCUSD'].length-1];
+
+      if(last.time===newCandle.time){
+        baseData['BTCUSD'][baseData['BTCUSD'].length-1]=newCandle;
+      }else{
+        baseData['BTCUSD'].push(newCandle);
+      }
+    }else if(currentSymbol==='ETHUSDT'){
+      let res=await fetch(`https://www.bitstamp.net/api/v2/ohlc/ethusd/?step=3600&limit=2`);
+      let json=await res.json();
+      let data=json.data.ohlc;
+
+      let latest=data[data.length-1];
+
+      let newCandle={
+        time:+latest.timestamp,
+        open:+latest.open,
+        high:+latest.high,
+        low:+latest.low,
+        close:+latest.close
+      };
+
+      let last=baseData['ETHUSDT'][baseData['ETHUSDT'].length-1];
+
+      if(last.time===newCandle.time){
+        baseData['ETHUSDT'][baseData['ETHUSDT'].length-1]=newCandle;
+      }else{
+        baseData['ETHUSDT'].push(newCandle);
+      }
+    }
+
+    let range=chart.timeScale().getVisibleLogicalRange();
+
+    applyInterval();
+
+    if(range){
+      chart.timeScale().setVisibleLogicalRange(range);
+      macdChart.timeScale().setVisibleLogicalRange(range);
+    }
+  }catch(e){
+    console.log('OHLC update failed');
   }
 
 },10000);
 
 // ===== 启动 =====
-loadBitstamp();
+async function initChart(){
+  await loadBitstamp();
+  await loadBitstampETH();
+  applyInterval();
+  setTheme('tokyonight');
+}
+
+initChart();
 
 </script>
 
