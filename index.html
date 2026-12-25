@@ -1,9 +1,16 @@
 <!DOCTYPE html>
-<html>
+<html lang="zh-CN">
 <head>
+  <meta charset="utf-8">
+  <link rel="manifest" href="./manifest.webmanifest">
+  <link rel="apple-touch-icon" href="./icon-180.png">
+  <link rel="icon" href="./icon-192.png">
+  <meta name="theme-color" content="#22160f">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="BTC 盯盘">
   <title>BTC Pro Chart</title>
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
-  <script src="https://cdn.jsdelivr.net/npm/lightweight-charts@3.8.0/dist/lightweight-charts.standalone.production.js"></script>
+  <script src="vendor/chart.js"></script>
   <style>
     html, body { margin:0; padding:0; height:100%; width:100%; overflow:hidden; }
     body { display:flex; flex-direction:column; }
@@ -53,25 +60,48 @@
       /* reduce overlay prominence on small screens */
       #crosshair-overlay .vline, #crosshair-overlay .hline { border-color: rgba(212,175,55,0.65); }
     }
+    #buttons button { font-size:13px; font-variant-numeric:tabular-nums; white-space:nowrap; padding:6px 8px; }
+    #buttons button.active { box-shadow:inset 0 -2px #d4af37; }
+    #buttons button:is(:nth-child(8),:nth-child(12),:nth-child(14)) { margin-left:10px; position:relative; }
+    #buttons button:is(:nth-child(8),:nth-child(12),:nth-child(14))::before {
+      content:""; position:absolute; top:18%; bottom:18%; left:-9px; border-left:1px solid currentColor; opacity:.3;
+    }
+    @media (max-width:1100px) {
+      #toolbar { flex-wrap:wrap; gap:6px; }
+      #buttons { flex-basis:100%; display:grid; grid-template-columns:repeat(9,minmax(0,1fr)); gap:4px; }
+      #buttons button { padding:6px 1px; }
+      #buttons button:is(:nth-child(8),:nth-child(12),:nth-child(14)) { margin-left:0; }
+      #buttons button::before { display:none; }
+      #theme-switcher { margin-left:auto; }
+    }
+    @media (max-width:600px) {
+      #buttons { grid-template-columns:repeat(6,minmax(0,1fr)); }
+      #buttons button { font-size:12px; padding:8px 0; }
+      #toolbar { flex-direction:row; align-items:center; }
+    }
   </style>
 </head>
 <body>
 
 <div id="toolbar">
   <div id="buttons">
-    <button onclick="setIntervalUI(this,'1h')" class="active">1h</button>
-    <button onclick="setIntervalUI(this,'2h')">2h</button>
-    <button onclick="setIntervalUI(this,'4h')">4h</button>
-    <button onclick="setIntervalUI(this,'6h')">6h</button>
-    <button onclick="setIntervalUI(this,'8h')">8h</button>
-    <button onclick="setIntervalUI(this,'12h')">12h</button>
-    <button onclick="setIntervalUI(this,'16h')">16h</button>
-    <button onclick="setIntervalUI(this,'24h')">24h</button>
-    <button onclick="setIntervalUI(this,'32h')">32h</button>
-    <button onclick="setIntervalUI(this,'48h')">48h</button>
-    <button onclick="setIntervalUI(this,'72h')">72h</button>
+    <button onclick="setIntervalUI(this,'1h')" class="active">1小时</button>
+    <button onclick="setIntervalUI(this,'2h')">2小时</button>
+    <button onclick="setIntervalUI(this,'4h')">4小时</button>
+    <button onclick="setIntervalUI(this,'6h')">6小时</button>
+    <button onclick="setIntervalUI(this,'8h')">8小时</button>
+    <button onclick="setIntervalUI(this,'12h')">12小时</button>
+    <button onclick="setIntervalUI(this,'16h')">16小时</button>
+    <button onclick="setIntervalUI(this,'24h')">1日</button>
+    <button onclick="setIntervalUI(this,'32h')">32小时</button>
+    <button onclick="setIntervalUI(this,'48h')">2日</button>
+    <button onclick="setIntervalUI(this,'72h')">3日</button>
     <button onclick="setIntervalUI(this,'1w')">1周</button>
     <button onclick="setIntervalUI(this,'2w')">2周</button>
+    <button onclick="setIntervalUI(this,'1M')">1月</button>
+    <button onclick="setIntervalUI(this,'45d')">45日</button>
+    <button onclick="setIntervalUI(this,'60d')">60日</button>
+    <button onclick="setIntervalUI(this,'1Q')">1季</button>
   </div>
   <div id="symbols">
     <button onclick="setSymbolUI(this,'BTCUSD')" class="active">BTC</button>
@@ -83,7 +113,7 @@
 </div>
 
 <div id="container">
-  <div id="current-display">当前周期：<span id="current">1h</span> | 品种：<span id="current-symbol">BTC</span></div>
+  <div id="current-display">当前周期：<span id="current">1小时</span> | 品种：<span id="current-symbol">BTC</span> <span id="status" role="status"></span> <span id="history-status"></span></div>
   <div id="chart"><div id="hover-info" style="display:none"></div></div>
   <div id="macd"></div>
   <div id="crosshair-overlay"></div>
@@ -176,23 +206,21 @@ function updateOverlayCrosshair(sourceEl,param){
   // param.time is unix seconds (number) in our data
   const t = (typeof param.time === 'number')? param.time : (param.time && param.time.timestamp) ? param.time.timestamp : Number(param.time);
 
-  // find matching candle by time, fallback to nearest
-  let idx = latestCandles.findIndex(c=>c.time==t);
-  if(idx===-1){
-    // find first candle with time >= t
-    idx = latestCandles.findIndex(c=>c.time>t);
-    if(idx===-1) idx = latestCandles.length-1;
-    if(idx<0) { hover.style.display='none'; return; }
+  let lo=0, hi=latestCandles.length;
+  while(lo<hi){
+    const mid=(lo+hi)>>1;
+    if(latestCandles[mid].time<t) lo=mid+1;
+    else hi=mid;
   }
-
+  const idx=Math.min(lo,latestCandles.length-1);
   const c = latestCandles[idx];
   if(!c){ hover.style.display='none'; return; }
 
   function val(v){ return (typeof v==='number')? Number(v).toFixed(2) : v; }
 
-  const e24 = (latestEMA24.find(e=>e.time==c.time)||{}).value;
-  const e52 = (latestEMA52.find(e=>e.time==c.time)||{}).value;
-  const e104 = (latestEMA104.find(e=>e.time==c.time)||{}).value;
+  const e24 = latestEMA24[idx]?.value;
+  const e52 = latestEMA52[idx]?.value;
+  const e104 = latestEMA104[idx]?.value;
 
   hover.style.display='block';
   hover.innerHTML = `
@@ -279,121 +307,192 @@ macdChart.applyOptions({
   }
 });
 
-// ===== EMA =====
-function calculateEMA(data,p){
-  let k=2/(p+1), ema=[], prev=data[0].close;
-  data.forEach((d,i)=>{
-    let v=i===0?d.close:d.close*k+prev*(1-k);
-    ema.push({time:d.time,value:v}); prev=v;
-  });
-  return ema;
-}
-
-// ===== MACD =====
-function calculateMACD(data){
-  const e12=calculateEMA(data,12), e26=calculateEMA(data,26);
-  let macd=[],signal=[],hist=[],raw=e12.map((d,i)=>d.value-e26[i].value);
-
-  let k=2/10, prevSignal=raw[0];
-
-  raw.forEach((v,i)=>{
-    let s=i===0?v:v*k+prevSignal*(1-k);
-
-    macd.push({time:data[i].time,value:v});
-    signal.push({time:data[i].time,value:s});
-
-    let h=v-s;
-    let prevH=i>0?(raw[i-1]-(signal[i-1]?.value||0)):0;
-    let strong=Math.abs(h)>Math.abs(prevH);
-
-    let color;
-    if(h>=0){
-      color=strong?'#26a69a':'rgba(38,166,154,0.25)';
-    }else{
-      color=strong?'#ef5350':'rgba(239,83,80,0.25)';
-    }
-
-    hist.push({time:data[i].time,value:h,color});
-    prevSignal=s;
-  });
-
-  return {macd,signal,hist};
-}
-
 // ===== 数据管理 =====
 let baseData={};
 let currentSymbol='BTCUSD';
 let currentInterval='1h';
 let currentTheme='tokyonight';
 
-// ===== Binance =====
-async function loadBitstampETH(){
-  let all=[], end=Math.floor(Date.now()/1000);
+const pairs={BTCUSD:'btcusd',ETHUSDT:'ethusd'};
+const statusEl=document.getElementById('status');
+const cacheLimit=1000;
+const cacheKey=symbol=>'bitstamp-1h-v1-'+symbol;
+let session;
 
-  while(true){
-    let url=`https://www.bitstamp.net/api/v2/ohlc/ethusd/?step=3600&limit=1000&end=${end}`;
-    let res=await fetch(url);
-    let json=await res.json();
-    let data=json.data.ohlc;
-
-    if(!data||data.length===0) break;
-
-    let candles=data.map(d=>({
-      time:+d.timestamp,
-      open:+d.open,
-      high:+d.high,
-      low:+d.low,
-      close:+d.close
-    }));
-
-    all=candles.concat(all);
-    end=+data[0].timestamp-1;
-
-    await new Promise(r=>setTimeout(r,300));
-
-    if(all.length>15000) break;
+async function request(ctx,path){
+  const controller=new AbortController();
+  const cancel=()=>controller.abort();
+  ctx.signal.addEventListener('abort',cancel);
+  const timer=setTimeout(cancel,10000);
+  try{
+    const res=await fetch(`https://www.bitstamp.net/api/v2/${path}`,{
+      signal:controller.signal,cache:'no-store'
+    });
+    if(!res.ok) throw Error('HTTP '+res.status);
+    return await res.json();
+  }finally{
+    clearTimeout(timer);
+    ctx.signal.removeEventListener('abort',cancel);
   }
-
-  baseData['ETHUSDT']=all;
 }
 
-// ===== Bitstamp =====
-async function loadBitstamp(){
-  let all=[], end=Math.floor(Date.now()/1000);
-
-  while(true){
-    let url=`https://www.bitstamp.net/api/v2/ohlc/btcusd/?step=3600&limit=1000&end=${end}`;
-    let res=await fetch(url);
-    let json=await res.json();
-    let data=json.data.ohlc;
-
-    if(!data||data.length===0) break;
-
-    let candles=data.map(d=>({
-      time:+d.timestamp,
-      open:+d.open,
-      high:+d.high,
-      low:+d.low,
-      close:+d.close
-    }));
-
-    all=candles.concat(all);
-    end=+data[0].timestamp-1;
-
-    await new Promise(r=>setTimeout(r,300));
-
-    if(all.length>15000) break;
-  }
-
-  baseData['BTCUSD']=all;
+function valid(c,i,rows){
+  return [c.time,c.open,c.high,c.low,c.close].every(Number.isFinite)
+    && c.time>0 && c.low>0 && (!i || c.time>rows[i-1].time);
 }
+
+async function bars(ctx,count,end){
+  const json=await request(ctx,`ohlc/${ctx.pair}/?step=3600&limit=${count}`+
+    (end ? '&end='+end : ''));
+  const rows=json.data.ohlc.map(d=>({
+    time:+d.timestamp,open:+d.open,high:+d.high,low:+d.low,close:+d.close
+  }));
+  if(!rows.length || !rows.every(valid)) throw Error('无效行情');
+  return rows;
+}
+
+function readCache(symbol){
+  try{
+    const rows=JSON.parse(localStorage.getItem(cacheKey(symbol))).map(
+      ([time,open,high,low,close])=>({time,open,high,low,close}));
+    if(rows.every(valid)) return rows.slice(-cacheLimit);
+  }catch{}
+  return [];
+}
+
+function saveCache(ctx){
+  if(ctx!==session) return;
+  try{
+    const rows=baseData[ctx.symbol].slice(-cacheLimit).map(c=>[c.time,c.open,c.high,c.low,c.close]);
+    localStorage.setItem(cacheKey(ctx.symbol),JSON.stringify(rows));
+  }catch{} // 禁用存储时仍可正常看盘
+}
+
+// 保留相交部分中较新的报价，过期太久的缓存重新回填。
+function merge(older,newer){
+  const start=newer[0].time;
+  if(!older.length || older.at(-1).time+3600<start) return newer;
+  return older.filter(c=>c.time<start).concat(newer);
+}
+
+// 先绘制近期行情，再读取当前品种的压缩小时线。文件可直接从 file:// 打开。
+const historyStatus=document.getElementById('history-status');
+const archives=new Map();
+const pendingArchives=new Map();
+async function registerHistory(pair,start,encoded){
+  const pending=pendingArchives.get(pair);
+  if(!pending) return;
+  try{
+    const bytes=Uint8Array.from(atob(encoded),c=>c.charCodeAt(0));
+    const stream=new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'));
+    const raw=await new Response(stream).json();
+    const rows=[];
+    for(let i=0;i<raw.length;i++){
+      const [open,high,low,close]=raw[i];
+      rows.push({time:start+i*3600,open,high,low,close});
+      if(i%16000===15999) await new Promise(resolve=>setTimeout(resolve,0));
+    }
+    if(!rows.length || !rows.every(valid)) throw Error('历史文件格式错误');
+    pending.resolve(rows);
+  }catch(e){
+    pending.reject(e);
+  }finally{
+    pendingArchives.delete(pair);
+  }
+}
+
+function archive(pair){
+  if(!archives.has(pair)){
+    archives.set(pair,new Promise((resolve,reject)=>{
+      pendingArchives.set(pair,{resolve,reject});
+      const script=document.createElement('script');
+      script.src='history/'+pair+'.js';
+      script.onerror=()=>{
+        pendingArchives.delete(pair);
+        reject(Error('历史文件无法加载'));
+      };
+      document.head.append(script);
+    }));
+  }
+  return archives.get(pair);
+}
+
+async function historyPages(ctx){
+  if(ctx.loading || ctx.complete || ctx!==session || !baseData[ctx.symbol].length) return;
+  ctx.loading=true;
+  try{
+    const saved=await archive(ctx.pair).catch(()=>[]);
+    if(ctx!==session) return;
+    const end=saved.length ? saved.at(-1).time+3600 : 0;
+    let first=baseData[ctx.symbol][0].time;
+    let older=[];
+    while(first>end){
+      historyStatus.textContent='正在补齐历史…';
+      const page=await bars(ctx,1000,first-1);
+      if(ctx!==session) return;
+      if(page.at(-1).time!==first-3600) throw Error('历史小时线不连续');
+      older=page.concat(older);
+      first=page[0].time;
+      if(page.length<1000) break;
+    }
+    const prefix=saved.slice(0,Math.max(0,saved.length-(end-first)/3600));
+    baseData[ctx.symbol]=merge(prefix.concat(older),baseData[ctx.symbol]);
+    ctx.complete=true;
+    historyStatus.textContent='';
+    applyInterval(true);
+  }catch(e){
+    if(ctx!==session) return;
+    ctx.nextHistory=Date.now()+15000;
+    historyStatus.textContent='历史未补齐，稍后重试';
+    console.warn(e);
+  }finally{
+    ctx.loading=false;
+  }
+}
+
+// 限制首次送入图表的蜡烛数量，左移或缩小时自动向前扩展。
+const initialCount=8000;
+let visibleCount=initialCount;
+function chartRows(){
+  const rows=baseData[currentSymbol]||[];
+  const h=hours();
+  if(!h || rows.length<=visibleCount*h) return rows;
+  let first=rows.length-visibleCount*h;
+  const start=periodStart(rows[first].time,h);
+  while(first>0 && rows[first-1].time>=start) first--;
+  return rows.slice(first);
+}
+
+let expandTimer;
+chart.timeScale().subscribeVisibleLogicalRangeChange(range=>{
+  clearTimeout(expandTimer);
+  if(!range || range.from>300 || !hours()) return;
+  expandTimer=setTimeout(()=>{
+    const data=baseData[currentSymbol];
+    if(!data?.length || !latestCandles.length || latestCandles[0].time<=data[0].time) return;
+    visibleCount*=2;
+    applyInterval(true);
+  },100);
+});
 
 // ===== 合成周期 =====
+// 与已有固定周期保持相同的 UTC 起点，月线按自然月分组。
+function periodStart(time,h){
+  if(h===null){
+    const d=new Date(time*1000);
+    const month=d.getUTCMonth();
+    const firstMonth=currentInterval==='1Q' ? month-month%3 : month;
+    return Date.UTC(d.getUTCFullYear(),firstMonth,1)/1000;
+  }
+  const seconds=h*3600;
+  return Math.floor(time/seconds)*seconds;
+}
+
 function aggregate(data,h){
-  let res=[], int=h*3600;
+  let res=[];
   for(let i=0;i<data.length;i++){
     let t=data[i].time;
-    let key=Math.floor(t/int)*int;
+    let key=periodStart(t,h);
 
     let last=res[res.length-1];
     if(!last||last.time!==key){
@@ -414,44 +513,75 @@ function aggregate(data,h){
 }
 
 // ===== 渲染 =====
-let isFirstRender=true;
-
-function applyInterval(){
-  let h;
-  let data=baseData[currentSymbol]||[];
-
-  if(currentInterval==='1h') return render(data);
-
-  if(currentInterval==='1w') h=168;
-  else if(currentInterval==='2w') h=336;
-  else h=parseInt(currentInterval);
-
-  let candles=aggregate(data,h);
-  render(candles);
+const plots=[candleSeries,ema24,ema52,ema104,macdLine,signalLine,histogram];
+let values,fast,slow;
+function hours(){
+  if(currentInterval==='1M' || currentInterval==='1Q') return null;
+  return ({'1w':168,'2w':336,'45d':45*24,'60d':60*24})[currentInterval] || parseInt(currentInterval);
 }
 
-function render(candles){
-  candleSeries.setData(candles);
-
-  // cache latest candles and ema arrays for hover lookup
-  latestCandles = candles;
-  latestEMA24 = calculateEMA(candles,24);
-  latestEMA52 = calculateEMA(candles,52);
-  latestEMA104 = calculateEMA(candles,104);
-
-  ema24.setData(latestEMA24);
-  ema52.setData(latestEMA52);
-  ema104.setData(latestEMA104);
-
-  let {macd,signal,hist}=calculateMACD(candles);
-  macdLine.setData(macd);
-  signalLine.setData(signal);
-  histogram.setData(hist);
-
-  if(isFirstRender){
-    chart.timeScale().fitContent();
-    isFirstRender=false;
+// 全量和增量共用同一套计算，每次都从上一根已收盘的值开始。
+function compute(i){
+  const {time,close}=latestCandles[i];
+  function ema(prev,p,x=close){
+    const k=2/(p+1);
+    return i ? x*k+prev*(1-k) : x;
   }
+  for(const [j,p] of [[1,24],[2,52],[3,104]]){
+    values[j][i]={time,value:ema(values[j][i-1]?.value,p)};
+  }
+  fast[i]=ema(fast[i-1],12);
+  slow[i]=ema(slow[i-1],26);
+  const diff=fast[i]-slow[i];
+  const signal=ema(values[5][i-1]?.value,9,diff);
+  const h=diff-signal;
+  const strong=Math.abs(h)>Math.abs(values[6][i-1]?.value||0);
+  const color=h>=0 ? (strong?'#26a69a':'rgba(38,166,154,0.25)')
+                   : (strong?'#ef5350':'rgba(239,83,80,0.25)');
+  values[4][i]={time,value:diff};
+  values[5][i]={time,value:signal};
+  values[6][i]={time,value:h,color};
+}
+
+function applyInterval(preserve=false){
+  const data=chartRows();
+  const range=preserve && chart.timeScale().getVisibleLogicalRange();
+  const oldCount=latestCandles.length;
+  latestCandles=hours()===1 ? data.slice() : aggregate(data,hours());
+  fast=[]; slow=[];
+  values=[latestCandles,[],[],[],[],[],[]];
+  [,latestEMA24,latestEMA52,latestEMA104]=values;
+  for(let i=0;i<latestCandles.length;i++) compute(i);
+  plots.forEach((plot,j)=>plot.setData(values[j]));
+  if(!latestCandles.length) return;
+  let view;
+  if(range && oldCount && !(oldCount<160 && latestCandles.length>oldCount+1)){
+    const shift=latestCandles.length-oldCount;
+    view={from:range.from+shift,to:range.to+shift};
+  }else{
+    // 最新蜡烛中心位于绘图区的 61%，保留原来的历史可见根数。
+    const anchor=0.61;
+    const count=Math.min(160,latestCandles.length);
+    const span=Math.max(3,(count-0.5)/anchor);
+    const from=latestCandles.length-0.5-span*anchor;
+    view={from,to:from+span-1};
+  }
+  chart.timeScale().setVisibleLogicalRange(view);
+  macdChart.timeScale().setVisibleLogicalRange(view);
+}
+
+function updateLast(){
+  const data=baseData[currentSymbol];
+  const h=hours();
+  const last=data.at(-1);
+  const start=periodStart(last.time,h);
+  let first=data.length-1;
+  while(first>0 && data[first-1].time>=start) first--;
+  const bar=h===1 ? last : aggregate(data.slice(first),h)[0];
+  const i=latestCandles.length-(latestCandles.at(-1)?.time===bar.time ? 1 : 0);
+  latestCandles[i]=bar;
+  compute(i);
+  plots.forEach((plot,j)=>plot.update(values[j][i]));
 }
 
 // ===== 主题配置 =====
@@ -558,15 +688,7 @@ function setSymbolUI(btn,symbol){
   let symbolDisplay=symbol==='BTCUSD'?'BTC':'ETH';
   document.getElementById("current-symbol").innerText=symbolDisplay;
 
-  currentSymbol=symbol;
-  
-  if(!baseData[symbol]||baseData[symbol].length===0){
-    if(symbol==='ETHUSDT'){
-      loadBitstampETH().then(()=>applyInterval());
-    }
-  }else{
-    applyInterval();
-  }
+  if(currentSymbol!==symbol) activate(symbol);
 
   let themeConfig = themes[currentTheme] || {};
   updateIntervalButtonStyle(themeConfig);
@@ -575,8 +697,10 @@ function setSymbolUI(btn,symbol){
 function setIntervalUI(btn,interval){
   document.querySelectorAll("#buttons button").forEach(b=>b.classList.remove("active"));
   btn.classList.add("active");
-  document.getElementById("current").innerText=interval;
+  document.getElementById("current").innerText=btn.textContent;
 
+  clearTimeout(expandTimer);
+  visibleCount=initialCount;
   currentInterval=interval;
   applyInterval();
 
@@ -584,123 +708,99 @@ function setIntervalUI(btn,interval){
   updateIntervalButtonStyle(themeConfig);
 }
 
-// ===== 自动更新 =====
-// 秒级更新：实时 ticker 价格
-setInterval(async()=>{
-  if(!baseData[currentSymbol]||!baseData[currentSymbol].length) return;
-
+// 串行刷新，切换品种时取消旧请求，避免迟到的报价跨品种写入。
+async function refresh(ctx){
+  if(ctx!==session || ctx.busy || document.hidden) return;
+  ctx.busy=true;
+  const data=baseData[ctx.symbol];
+  const last=data.at(-1);
+  const now=Date.now();
+  const age=last ? Math.floor(now/3600000)-last.time/3600 : Infinity;
   try{
-    let price;
-    
-    if(currentSymbol==='BTCUSD'){
-      let res=await fetch(`https://www.bitstamp.net/api/v2/ticker/btcusd/`);
-      let ticker=await res.json();
-      price=+ticker.last;
-    }else if(currentSymbol==='ETHUSDT'){
-      let res=await fetch(`https://www.bitstamp.net/api/v2/ticker/ethusd/`);
-      let ticker=await res.json();
-      price=+ticker.last;
-    }
-
-    let last=baseData[currentSymbol][baseData[currentSymbol].length-1];
-    let updated=false;
-
-    if(price>last.high){
-      last.high=price;
-      updated=true;
-    }
-    if(price<last.low){
-      last.low=price;
-      updated=true;
-    }
-    if(last.close!==price){
-      last.close=price;
-      updated=true;
-    }
-
-    if(updated){
-      applyInterval();
-    }
-  }catch(e){
-    console.log('ticker update failed');
-  }
-},1000);
-
-// 十秒级更新：完整 OHLC 数据
-setInterval(async()=>{
-  if(!baseData[currentSymbol]||!baseData[currentSymbol].length) return;
-
-  try{
-    if(currentSymbol==='BTCUSD'){
-      let res=await fetch(`https://www.bitstamp.net/api/v2/ohlc/btcusd/?step=3600&limit=2`);
-      let json=await res.json();
-      let data=json.data.ohlc;
-
-      let latest=data[data.length-1];
-
-      let newCandle={
-        time:+latest.timestamp,
-        open:+latest.open,
-        high:+latest.high,
-        low:+latest.low,
-        close:+latest.close
-      };
-
-      let last=baseData['BTCUSD'][baseData['BTCUSD'].length-1];
-
-      if(last.time===newCandle.time){
-        baseData['BTCUSD'][baseData['BTCUSD'].length-1]=newCandle;
+    if(ctx.useBars || !ctx.synced || age!==0 || now-ctx.checked>=10000){
+      const rows=await bars(ctx,Math.min(1000,Math.max(2,age+2)));
+      if(ctx!==session) return;
+      const bar=rows.at(-1);
+      if(last && bar.time<last.time) throw Error('行情延迟');
+      if(last && last.time===bar.time){
+        if(['open','high','low','close'].some(k=>last[k]!==bar[k])){
+          data[data.length-1]=bar;
+          updateLast();
+        }
       }else{
-        baseData['BTCUSD'].push(newCandle);
+        baseData[ctx.symbol]=merge(data,rows);
+        applyInterval(!!last);
       }
-    }else if(currentSymbol==='ETHUSDT'){
-      let res=await fetch(`https://www.bitstamp.net/api/v2/ohlc/ethusd/?step=3600&limit=2`);
-      let json=await res.json();
-      let data=json.data.ohlc;
-
-      let latest=data[data.length-1];
-
-      let newCandle={
-        time:+latest.timestamp,
-        open:+latest.open,
-        high:+latest.high,
-        low:+latest.low,
-        close:+latest.close
-      };
-
-      let last=baseData['ETHUSDT'][baseData['ETHUSDT'].length-1];
-
-      if(last.time===newCandle.time){
-        baseData['ETHUSDT'][baseData['ETHUSDT'].length-1]=newCandle;
-      }else{
-        baseData['ETHUSDT'].push(newCandle);
+      if(bar.time<Math.floor(Date.now()/3600000)*3600) throw Error('行情延迟');
+      ctx.checked=Date.now();
+      ctx.synced=true;
+      if(!last || last.time!==bar.time) saveCache(ctx);
+      if(!ctx.complete && now>=(ctx.nextHistory||0)) scheduleHistory(ctx);
+    }else{
+      let ticker;
+      try{
+        ticker=await request(ctx,'ticker/'+ctx.pair+'/');
+      }catch(e){
+        // 部分网络不允许跨域读取 ticker，改用小时线的最新收盘价。
+        ctx.useBars=true;
+        throw e;
+      }
+      if(ctx!==session || Math.floor(Date.now()/3600000)*3600!==last.time) return;
+      const price=+ticker.last;
+      if(!Number.isFinite(price)||price<=0) throw Error('无效报价');
+      if(price!==last.close){
+        data[data.length-1]={...last,close:price,high:Math.max(last.high,price),low:Math.min(last.low,price)};
+        updateLast();
       }
     }
-
-    let range=chart.timeScale().getVisibleLogicalRange();
-
-    applyInterval();
-
-    if(range){
-      chart.timeScale().setVisibleLogicalRange(range);
-      macdChart.timeScale().setVisibleLogicalRange(range);
-    }
+    statusEl.textContent='';
   }catch(e){
-    console.log('OHLC update failed');
+    if(ctx!==session) return;
+    ctx.synced=false;
+    statusEl.textContent=baseData[ctx.symbol].length?'行情未同步，正在重试':'加载失败，正在重试';
+    console.warn(e);
+  }finally{
+    ctx.busy=false;
   }
-
-},10000);
-
-// ===== 启动 =====
-async function initChart(){
-  await loadBitstamp();
-  await loadBitstampETH();
-  applyInterval();
-  setTheme('tokyonight');
 }
 
-initChart();
+function scheduleHistory(ctx){
+  if(ctx.scheduled || ctx.loading || ctx.complete) return;
+  ctx.scheduled=true;
+  requestAnimationFrame(()=>requestAnimationFrame(()=>{
+    ctx.scheduled=false;
+    historyPages(ctx);
+  }));
+}
 
+function activate(symbol){
+  clearTimeout(expandTimer);
+  visibleCount=initialCount;
+  historyStatus.textContent='';
+  session?.controller.abort();
+  const controller=new AbortController();
+  session={controller,signal:controller.signal,symbol,pair:pairs[symbol]};
+  currentSymbol=symbol;
+  baseData[symbol]??=readCache(symbol);
+  statusEl.textContent=baseData[symbol].length?'缓存行情，正在同步':'加载中…';
+  document.getElementById('hover-info').style.display='none';
+  refresh(session);
+  applyInterval();
+  if(baseData[symbol].length) scheduleHistory(session);
+}
+
+if(location.protocol!=='file:' && 'serviceWorker' in navigator){
+  window.addEventListener('load',()=>navigator.serviceWorker.register('./sw.js').catch(console.warn));
+}
+setTheme(currentTheme);
+activate(currentSymbol);
+setInterval(()=>refresh(session),1000);
+document.addEventListener('visibilitychange',()=>{
+  if(!document.hidden){
+    session.synced=false;
+    refresh(session);
+  }
+});
 </script>
 
 </body>
